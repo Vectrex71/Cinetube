@@ -1,7 +1,7 @@
 import { getDbInstance, doc, getDoc, setDoc, serverTimestamp } from "../firebase";
 import { ai } from "../lib/gemini";
 import { Type } from "@google/genai";
-import { cleanTitle, isClickbaitTitle } from "../lib/utils";
+import { cleanTitle, isClickbaitTitle, MOVIE_TITLE_OVERRIDES } from "../lib/utils";
 
 export interface MovieDetails {
   videoId?: string;
@@ -22,6 +22,7 @@ export interface MovieDetails {
 export async function fetchMovieInfo(title: string, videoId?: string, forceRefresh = false): Promise<MovieDetails | null> {
   let finalSearchTitle = cleanTitle(title);
   let customSearchTitle: string | undefined = undefined;
+  const titleOverride = videoId ? MOVIE_TITLE_OVERRIDES[videoId] : undefined;
 
   // 1. Check Firestore cache first if videoId is provided
   if (videoId) {
@@ -30,7 +31,10 @@ export async function fetchMovieInfo(title: string, videoId?: string, forceRefre
       const cacheRef = doc(dbRef, 'movieDetails', videoId);
       const cacheSnap = await getDoc(cacheRef);
       if (cacheSnap.exists()) {
-        const data = cacheSnap.data() as MovieDetails;
+        const rawData = cacheSnap.data() as MovieDetails;
+        const data: MovieDetails = titleOverride
+          ? { ...rawData, title: titleOverride }
+          : rawData;
         customSearchTitle = data.customSearchTitle;
         if (customSearchTitle) {
           finalSearchTitle = customSearchTitle;
@@ -86,7 +90,10 @@ export async function fetchMovieInfo(title: string, videoId?: string, forceRefre
     });
 
     let responseText = result.text || "{}";
-    const movieDetails = JSON.parse(responseText) as MovieDetails;
+    const parsedDetails = JSON.parse(responseText) as MovieDetails;
+    const movieDetails: MovieDetails = titleOverride
+      ? { ...parsedDetails, title: titleOverride }
+      : parsedDetails;
     
     // 3. Save to Firestore cache if videoId is provided
     if (videoId && movieDetails) {

@@ -1,16 +1,38 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, Auth } from 'firebase/auth';
 import { getFirestore, Firestore, collection, doc, setDoc, deleteDoc, onSnapshot, query, getDocFromServer, increment, serverTimestamp, updateDoc, orderBy, limit, getDoc } from 'firebase/firestore';
-import firebaseConfigFile from '../firebase-applet-config.json';
+interface FirebaseAppletConfig {
+  projectId?: string;
+  appId?: string;
+  apiKey?: string;
+  authDomain?: string;
+  firestoreDatabaseId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+}
+
+const configModules = import.meta.glob<FirebaseAppletConfig>('/firebase-applet-config.json', {
+  eager: true,
+  import: 'default',
+});
+const firebaseConfigFile: FirebaseAppletConfig =
+  Object.values(configModules)[0] || {};
+
+const pickConfig = (envVal?: string, fileVal?: string): string | undefined => {
+  const trimmedEnv = typeof envVal === 'string' ? envVal.trim() : '';
+  if (trimmedEnv) return trimmedEnv;
+  const trimmedFile = typeof fileVal === 'string' ? fileVal.trim() : '';
+  return trimmedFile || undefined;
+};
 
 const firebaseConfig = {
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfigFile.projectId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfigFile.appId,
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfigFile.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfigFile.authDomain,
-  firestoreDatabaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID || firebaseConfigFile.firestoreDatabaseId || "(default)",
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfigFile.storageBucket,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfigFile.messagingSenderId,
+  projectId: pickConfig(import.meta.env.VITE_FIREBASE_PROJECT_ID, firebaseConfigFile.projectId),
+  appId: pickConfig(import.meta.env.VITE_FIREBASE_APP_ID, firebaseConfigFile.appId),
+  apiKey: pickConfig(import.meta.env.VITE_FIREBASE_API_KEY, firebaseConfigFile.apiKey),
+  authDomain: pickConfig(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN, firebaseConfigFile.authDomain),
+  firestoreDatabaseId: pickConfig(import.meta.env.VITE_FIREBASE_DATABASE_ID, firebaseConfigFile.firestoreDatabaseId) || '(default)',
+  storageBucket: pickConfig(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET, firebaseConfigFile.storageBucket),
+  messagingSenderId: pickConfig(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID, firebaseConfigFile.messagingSenderId),
 };
 
 const app = initializeApp(firebaseConfig);
@@ -27,7 +49,7 @@ export function getAuthInstance(): Auth {
 
 export function getDbInstance(): Firestore {
   if (!dbInstance) {
-    const dbId = firebaseConfig.firestoreDatabaseId || "(default)";
+    const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
     console.log("DEBUG: Initializing Firestore with DB ID:", dbId);
     dbInstance = getFirestore(app, dbId);
   }
@@ -41,6 +63,7 @@ export const logOut = () => signOut(getAuthInstance());
 
 // Test connection
 async function testConnection() {
+  if (!firebaseConfig.apiKey) return;
   try {
     await getDocFromServer(doc(getDbInstance(), 'test', 'connection'));
   } catch (error) {

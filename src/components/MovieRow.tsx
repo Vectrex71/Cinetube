@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { YouTubeVideo } from '../types';
 import { ChevronLeft, ChevronRight, EyeOff, Plus, Bookmark, Info, Trophy } from 'lucide-react';
-import { cn, cleanTitle } from '../lib/utils';
+import { cn, getValidMovieTitle } from '../lib/utils';
 import { Thumbnail } from './Thumbnail';
 
 interface MovieRowProps {
@@ -73,7 +73,7 @@ export const MovieRow: React.FC<MovieRowProps> = ({
         >
           {videos.map((video) => {
             const dbTitle = allMovieDetails?.get(video.videoId)?.title;
-            const displayTitle = (dbTitle && dbTitle.trim() && dbTitle !== 'N/A') ? dbTitle.trim() : (cleanTitle(video.title) || video.title);
+            const displayTitle = getValidMovieTitle(dbTitle, video.title, video.videoId);
             return (
               <div
                 key={video.id}

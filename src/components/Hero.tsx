@@ -110,7 +110,7 @@ export const Hero: React.FC<HeroProps> = ({
 
   const displayTitle = useMemo(() => {
     if (!activeVideo) return '';
-    return getValidMovieTitle(activeDetails?.title, activeVideo.title);
+    return getValidMovieTitle(activeDetails?.title, activeVideo.title, activeVideo.videoId);
   }, [activeVideo, activeDetails]);
 
   const genresText = useMemo(() => {

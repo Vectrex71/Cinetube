@@ -20,14 +20,35 @@ export const MovieInfoModal: React.FC<MovieInfoModalProps> = ({ video, onClose, 
   const [newGenre, setNewGenre] = useState('');
   const [editingSearchTitle, setEditingSearchTitle] = useState(false);
   const [customSearchTitleInput, setCustomSearchTitleInput] = useState('');
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleInput, setTitleInput] = useState('');
 
   useEffect(() => {
     if (details) {
       setCustomSearchTitleInput(details.customSearchTitle || '');
+      setTitleInput(getValidMovieTitle(details.title, video?.title, video?.videoId));
     } else {
       setCustomSearchTitleInput('');
+      setTitleInput('');
     }
-  }, [details]);
+    setIsEditingTitle(false);
+  }, [details, video]);
+
+  const handleSaveTitle = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!video || !details) return;
+    const trimmed = titleInput.trim();
+    if (!trimmed) return;
+    try {
+      const dbRef = getDbInstance();
+      const cacheRef = doc(dbRef, 'movieDetails', video.videoId);
+      await updateDoc(cacheRef, { title: trimmed });
+      setDetails({ ...details, title: trimmed });
+      setIsEditingTitle(false);
+    } catch (error) {
+      console.error("Fehler beim Speichern des Titels:", error);
+    }
+  };
 
   const handleSaveSearchTitle = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -136,9 +157,51 @@ export const MovieInfoModal: React.FC<MovieInfoModalProps> = ({ video, onClose, 
                 ) : details ? (
                   <div className="space-y-6">
                     <div>
-                      <h2 className="text-3xl font-bold text-white md:text-4xl flex flex-wrap items-center gap-2">
-                        <span>{getValidMovieTitle(details.title, video.title)}</span>
-                      </h2>
+                      {isEditingTitle ? (
+                        <form onSubmit={handleSaveTitle} className="flex items-center gap-2 pr-10">
+                          <input
+                            type="text"
+                            value={titleInput}
+                            onChange={(e) => setTitleInput(e.target.value)}
+                            className="flex-1 rounded-md border border-gray-600 bg-gray-800 px-3 py-1.5 text-xl font-bold text-white focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                            autoFocus
+                          />
+                          <button
+                            type="submit"
+                            className="rounded-md bg-blue-600 p-2 text-white hover:bg-blue-500 transition"
+                            title="Titel speichern"
+                          >
+                            <Check size={18} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsEditingTitle(false);
+                              setTitleInput(getValidMovieTitle(details.title, video.title, video.videoId));
+                            }}
+                            className="rounded-md bg-gray-800 p-2 text-gray-300 hover:bg-gray-700 transition"
+                            title="Abbrechen"
+                          >
+                            <X size={18} />
+                          </button>
+                        </form>
+                      ) : (
+                        <h2 className="text-3xl font-bold text-white md:text-4xl flex flex-wrap items-center gap-2 pr-10">
+                          <span>{getValidMovieTitle(details.title, video.title, video.videoId)}</span>
+                          {isAdmin && (
+                            <button
+                              onClick={() => {
+                                setTitleInput(getValidMovieTitle(details.title, video.title, video.videoId));
+                                setIsEditingTitle(true);
+                              }}
+                              className="rounded-full bg-gray-800 p-1.5 text-gray-400 transition hover:bg-gray-700 hover:text-white"
+                              title="Filmtitel bearbeiten"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                          )}
+                        </h2>
+                      )}
                       <div className="mt-2 flex flex-wrap items-center gap-4 text-sm text-gray-400">
                         <div className="flex items-center space-x-1 text-yellow-500">
                           <Star size={16} className="fill-current" />

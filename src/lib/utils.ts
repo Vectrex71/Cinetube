@@ -122,10 +122,22 @@ export function cleanTitle(title: string): string {
 }
 
 /**
- * Returns the best authentic movie title:
- * Rejects clickbait phrases from database details and falls back to smartly cleaned title.
+ * Explicit title overrides keyed by YouTube videoId when the AI/TMDB title
+ * resolves to an alternate release name (e.g. Time Warriors 2080 vs Future X-Cops).
  */
-export function getValidMovieTitle(detailsTitle?: string, youtubeTitle?: string): string {
+export const MOVIE_TITLE_OVERRIDES: Record<string, string> = {
+  'KkUG9T1tAg4': 'Time Warriors 2080',
+};
+
+/**
+ * Returns the best authentic movie title:
+ * Applies explicit per-videoId title overrides first, rejects clickbait phrases
+ * from database details, and falls back to smartly cleaned title.
+ */
+export function getValidMovieTitle(detailsTitle?: string, youtubeTitle?: string, videoId?: string): string {
+  if (videoId && MOVIE_TITLE_OVERRIDES[videoId]) {
+    return MOVIE_TITLE_OVERRIDES[videoId];
+  }
   if (detailsTitle && typeof detailsTitle === 'string') {
     const trimmed = detailsTitle.trim();
     if (trimmed.length > 0 && !isClickbaitTitle(trimmed)) {

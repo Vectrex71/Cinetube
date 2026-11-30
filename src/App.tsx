@@ -5,18 +5,35 @@ import { Hero } from './components/Hero';
 import { MovieRow } from './components/MovieRow';
 import { PlayerModal } from './components/PlayerModal';
 import { MovieInfoModal } from './components/MovieInfoModal';
+import { SupportModal } from './components/SupportModal';
 import { LoginWall } from './components/LoginWall';
-import { Search, Bell, User, Loader2, AlertCircle, LogIn, LogOut, EyeOff, Trash2, RotateCcw, Plus, Bookmark, Info, Trophy, RefreshCw, Maximize, Minimize } from 'lucide-react';
-import { cn, cleanTitle, getValidMovieTitle, normalizeGenre, isExcludedGenre } from './lib/utils';
+import { Search, Bell, User, Loader2, AlertCircle, LogIn, LogOut, EyeOff, Trash2, RotateCcw, Plus, Bookmark, Info, Trophy, RefreshCw, Maximize, Minimize, Heart } from 'lucide-react';
+import { cn, cleanTitle, getValidMovieTitle, normalizeGenre, isExcludedGenre, MOVIE_TITLE_OVERRIDES } from './lib/utils';
 import { getAuthInstance, getDbInstance, signIn, logOut, collection, onSnapshot, query, doc, setDoc, deleteDoc, serverTimestamp, updateDoc, orderBy, limit, getDoc, handleFirestoreError, OperationType } from './firebase';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { fetchMovieInfo } from './services/movieInfo';
 import { DifferenceView } from './components/DifferenceView';
 import { Thumbnail } from './components/Thumbnail';
 import { initWakeLock } from './services/wakeLock';
+import { sendWakeBeacon } from './services/telemetry';
 
 const PLAYLIST_ID = 'PLVE-5VXia_avG4pdsM0AEjXbq8D9FiebW';
 const ADMIN_EMAIL = 'hj.wuethrich@gmail.com';
+
+const GitHubIcon = ({ className = 'h-5 w-5' }: { className?: string }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path
+      fillRule="evenodd"
+      clipRule="evenodd"
+      d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"
+    />
+  </svg>
+);
 
 export default function App() {
   const auth = getAuthInstance();
@@ -31,6 +48,7 @@ export default function App() {
   const [quotaWarning, setQuotaWarning] = useState<string | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<YouTubeVideo | null>(null);
   const [infoVideo, setInfoVideo] = useState<YouTubeVideo | null>(null);
+  const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [adminModeActive, setAdminModeActive] = useState(false);
@@ -86,6 +104,11 @@ export default function App() {
     return () => cleanupWakeLock();
   }, []);
 
+  // Send passive telemetry wake beacon once per session on mount
+  useEffect(() => {
+    sendWakeBeacon();
+  }, []);
+
   useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(!!document.fullscreenElement);
@@ -128,7 +151,7 @@ export default function App() {
   // Helper to obtain the best movie title: database title first (if not clickbait), then smartly cleaned title
   const getMovieTitle = (video: YouTubeVideo): string => {
     const details = allMovieDetails.get(video.videoId);
-    return getValidMovieTitle(details?.title, video.title);
+    return getValidMovieTitle(details?.title, video.title, video.videoId);
   };
 
   // Helper to get a clean sort key (stripping leading non-alphanumeric chars like quotes or brackets)
@@ -177,12 +200,14 @@ export default function App() {
         const description = video.description.toLowerCase();
         const details = allMovieDetails.get(video.videoId);
         
-        // Match in basic metadata
+        // Match in basic metadata or resolved movie title
         if (title.includes(queryStr)) return true;
+        if (getMovieTitle(video).toLowerCase().includes(queryStr)) return true;
         
         // Match in AI details
         if (details) {
-          if (details.title?.toLowerCase().includes(queryStr)) return true;
+          const effectiveTitle = MOVIE_TITLE_OVERRIDES[video.videoId] || details.title;
+          if (effectiveTitle?.toLowerCase().includes(queryStr)) return true;
           if (details.customSearchTitle?.toLowerCase().includes(queryStr)) return true;
           if (details.director?.toLowerCase().includes(queryStr)) return true;
           if (details.cast?.some((c: string) => c.toLowerCase().includes(queryStr))) return true;
@@ -316,8 +341,18 @@ export default function App() {
     const q = query(collection(db, 'movieDetails'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const detailsMap = new Map<string, any>();
-      snapshot.forEach((doc) => {
-        detailsMap.set(doc.id, doc.data());
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        const titleOverride = MOVIE_TITLE_OVERRIDES[docSnap.id];
+        if (titleOverride) {
+          detailsMap.set(docSnap.id, { ...data, title: titleOverride });
+          // Silently persist corrected title in Firestore (preserving overview & all other fields)
+          if (data.title !== titleOverride && auth.currentUser) {
+            updateDoc(doc(db, 'movieDetails', docSnap.id), { title: titleOverride }).catch(() => {});
+          }
+        } else {
+          detailsMap.set(docSnap.id, data);
+        }
       });
       setAllMovieDetails(detailsMap);
       setIsDbLoaded(prev => ({ ...prev, details: true }));
@@ -326,7 +361,7 @@ export default function App() {
       setIsDbLoaded(prev => ({ ...prev, details: true }));
     });
     return () => unsubscribe();
-  }, [db]);
+  }, [db, user]);
 
   const allGenres = useMemo(() => {
     const genres = new Set<string>();
@@ -1323,17 +1358,17 @@ export default function App() {
         }}
       />
 
+      <SupportModal
+        isOpen={isSupportOpen}
+        onClose={() => setIsSupportOpen(false)}
+      />
+
       <footer className="border-t border-gray-800 px-4 md:px-12 py-8 md:py-12 text-gray-500">
         <div className="grid grid-cols-2 gap-8 md:grid-cols-4">
           <div className="space-y-2">
-            <p className="cursor-pointer hover:underline">Audiobeschreibung</p>
             <p className="cursor-pointer hover:underline">Hilfecenter</p>
             <p className="cursor-pointer hover:underline">Geschenkkarten</p>
-          </div>
-          <div className="space-y-2">
             <p className="cursor-pointer hover:underline">Medien-Center</p>
-            <p className="cursor-pointer hover:underline">Anlegerbeziehungen</p>
-            <p className="cursor-pointer hover:underline">Jobs</p>
           </div>
           <div className="space-y-2">
             <p className="cursor-pointer hover:underline">Nutzungsbedingungen</p>
@@ -1344,6 +1379,47 @@ export default function App() {
             <p className="cursor-pointer hover:underline">Cookie-Einstellungen</p>
             <p className="cursor-pointer hover:underline">Impressum</p>
             <p className="cursor-pointer hover:underline">Kontakt</p>
+          </div>
+          <div className="space-y-2">
+            <div>
+              <button
+                type="button"
+                onClick={() => setIsSupportOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-gray-400 transition hover:text-rose-400"
+                title="CineTube unterstützen"
+              >
+                <Heart size={15} className="shrink-0 text-rose-400" />
+                <span className="hover:underline">Spenden</span>
+              </button>
+            </div>
+            <div>
+              <a
+                href="https://github.com/Vectrex71/CineTube"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-gray-400 transition hover:text-white"
+                title="CineTube auf GitHub"
+              >
+                <GitHubIcon className="h-4 w-4 shrink-0" />
+                <span className="hover:underline">GitHub</span>
+              </a>
+            </div>
+            <div className="pt-1">
+              <a
+                href="https://hj-wuethrich.cv"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center opacity-80 transition hover:opacity-100"
+                title="SynLabs – hj-wuethrich.cv"
+              >
+                <img
+                  src="/assets/aistudio/SynLabsLogo_abed967b.png"
+                  alt="SynLabs"
+                  className="h-3 w-[64px] rounded-[2px] object-fill"
+                  referrerPolicy="no-referrer"
+                />
+              </a>
+            </div>
           </div>
         </div>
         <div className="mt-8">
